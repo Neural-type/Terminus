@@ -8,7 +8,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-15-intel
 
     steps:
       - name: Checkout repository
@@ -17,9 +17,13 @@ jobs:
       - name: Run static audit
         run: python3 tests/audit_static.py
 
-      - name: Inspect Xcode and iOS SDK
+      - name: Select latest Xcode and inspect iOS SDK
         id: sdk
         run: |
+          LATEST_XCODE="$(ls -d /Applications/Xcode*.app | sort -V | tail -n1)"
+          if [ -n "$LATEST_XCODE" ]; then
+            sudo xcode-select -s "$LATEST_XCODE/Contents/Developer"
+          fi
           xcodebuild -version
           xcodebuild -showsdks
           SDK_VER="$(xcrun --sdk iphoneos --show-sdk-version)"
