@@ -1,0 +1,66 @@
+name: Build Terminus IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: macos-26
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run static audit
+        run: python3 tests/audit_static.py
+
+      - name: Inspect Xcode and iOS SDK
+        id: sdk
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
+          SDK_VER="$(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "sdk_ver=$SDK_VER" >> "$GITHUB_OUTPUT"
+
+      - name: Build unsigned arm64e app
+        run: |
+          set -euo pipefail
+          EXTRA_ARGS=()
+          if [ "$(printf '%s\n' "27.0" "${{ steps.sdk.outputs.sdk_ver }}" | sort -V | head -n1)" != "27.0" ]; then
+            echo "Adjusting IPHONEOS_DEPLOYMENT_TARGET override to ${{ steps.sdk.outputs.sdk_ver }}"
+            EXTRA_ARGS+=("IPHONEOS_DEPLOYMENT_TARGET=${{ steps.sdk.outputs.sdk_ver }}")
+          fi
+          xcodebuild \
+            -project Terminus.xcodeproj \
+            -scheme Terminus \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build/DerivedData \
+            ARCHS=arm64e \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            "${EXTRA_ARGS[@]}" \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/Terminus.app"
+          test -d "$APP_PATH"
+          mkdir -p build/Payload dist
+          cp -R "$APP_PATH" build/Payload/
+          (cd build && zip -qry ../dist/Terminus-iPhone16_1-24A446.ipa Payload)
+          ls -lh dist/Terminus-iPhone16_1-24A446.ipa
+          shasum -a 256 dist/Terminus-iPhone16_1-24A446.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Terminus-iPhone16_1-24A446
+          path: dist/Terminus-iPhone16_1-24A446.ipa
+          retention-days: 30
